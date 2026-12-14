@@ -54,6 +54,19 @@ mutations:
 ./mcp-server --cookie="UID=your_uid;CID=your_cid;SEID=your_seid" --allow-destructive-tools
 ```
 
+To keep those tools inside one 115 directory subtree, add `--cloud-root` with a
+directory ID or an absolute path. The server resolves the directory at startup
+and refuses to start when it is missing. While active, listing/stat/upload/
+move/copy/delete/rename verify every ID against the subtree, the root itself
+cannot be mutated, search is scoped and out-of-subtree results are dropped,
+downloads only accept pick codes seen in root-scoped results, offline saves are
+forced into the subtree, and recycle-bin mutations only touch items whose
+original location was inside the subtree:
+
+```bash
+./mcp-server --cookie="UID=your_uid;CID=your_cid;SEID=your_seid" --allow-destructive-tools --cloud-root="/backup"
+```
+
 ## Available Tools
 
 ### Account Tools

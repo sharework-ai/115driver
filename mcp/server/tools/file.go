@@ -21,6 +21,7 @@ import (
 type FileTools struct {
 	client            *driver.Pan115Client
 	localRoot         string
+	guard             *CloudGuard
 	downloadTimeout   time.Duration
 	urlUploadMaxBytes int64
 	downloadMaxBytes  int64
@@ -56,6 +57,12 @@ func WithDownloadMaxBytes(maxBytes int64) FileToolsOption {
 func WithDestructiveTools(allow bool) FileToolsOption {
 	return func(ft *FileTools) {
 		ft.allowDestructive = allow
+	}
+}
+
+func WithCloudGuard(guard *CloudGuard) FileToolsOption {
+	return func(ft *FileTools) {
+		ft.guard = guard
 	}
 }
 
@@ -216,6 +223,12 @@ func (ft *FileTools) RegisterTools(server *mcp.Server) {
 }
 
 func (ft *FileTools) mkdir(ctx context.Context, req *mcp.CallToolRequest, args MkdirArgs) (*mcp.CallToolResult, any, error) {
+	if ft.guard != nil {
+		if err := ft.guard.CheckID(args.ParentID); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+	}
+
 	dirID, err := ft.client.Mkdir(args.ParentID, args.Name)
 	if err != nil {
 		return &mcp.CallToolResult{
@@ -226,6 +239,10 @@ func (ft *FileTools) mkdir(ctx context.Context, req *mcp.CallToolRequest, args M
 			},
 			IsError: true,
 		}, nil, nil
+	}
+
+	if ft.guard != nil {
+		ft.guard.RememberIDs(dirID)
 	}
 
 	result := map[string]string{
@@ -265,6 +282,12 @@ func (ft *FileTools) delete(ctx context.Context, req *mcp.CallToolRequest, args 
 		}, nil, nil
 	}
 
+	if ft.guard != nil {
+		if err := ft.guard.CheckMutableIDs(args.FileIDs...); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+	}
+
 	err := ft.client.Delete(args.FileIDs...)
 	if err != nil {
 		return &mcp.CallToolResult{
@@ -287,6 +310,12 @@ func (ft *FileTools) delete(ctx context.Context, req *mcp.CallToolRequest, args 
 }
 
 func (ft *FileTools) rename(ctx context.Context, req *mcp.CallToolRequest, args RenameArgs) (*mcp.CallToolResult, any, error) {
+	if ft.guard != nil {
+		if err := ft.guard.CheckMutableID(args.FileID); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+	}
+
 	err := ft.client.Rename(args.FileID, args.NewName)
 	if err != nil {
 		return &mcp.CallToolResult{
@@ -318,6 +347,15 @@ func (ft *FileTools) move(ctx context.Context, req *mcp.CallToolRequest, args Mo
 			},
 			IsError: true,
 		}, nil, nil
+	}
+
+	if ft.guard != nil {
+		if err := ft.guard.CheckID(args.DirID); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+		if err := ft.guard.CheckMutableIDs(args.FileIDs...); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
 	}
 
 	err := ft.client.Move(args.DirID, args.FileIDs...)
@@ -353,6 +391,15 @@ func (ft *FileTools) copy(ctx context.Context, req *mcp.CallToolRequest, args Co
 		}, nil, nil
 	}
 
+	if ft.guard != nil {
+		if err := ft.guard.CheckID(args.DirID); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+		if err := ft.guard.CheckMutableIDs(args.FileIDs...); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+	}
+
 	err := ft.client.Copy(args.DirID, args.FileIDs...)
 	if err != nil {
 		return &mcp.CallToolResult{
@@ -375,6 +422,12 @@ func (ft *FileTools) copy(ctx context.Context, req *mcp.CallToolRequest, args Co
 }
 
 func (ft *FileTools) stat(ctx context.Context, req *mcp.CallToolRequest, args StatArgs) (*mcp.CallToolResult, any, error) {
+	if ft.guard != nil {
+		if err := ft.guard.CheckID(args.FileID); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+	}
+
 	info, err := ft.client.Stat(args.FileID)
 	if err != nil {
 		return &mcp.CallToolResult{
@@ -385,6 +438,10 @@ func (ft *FileTools) stat(ctx context.Context, req *mcp.CallToolRequest, args St
 			},
 			IsError: true,
 		}, nil, nil
+	}
+
+	if ft.guard != nil {
+		ft.guard.RememberPickCodes(info.PickCode)
 	}
 
 	result := map[string]interface{}{
@@ -421,6 +478,12 @@ func (ft *FileTools) stat(ctx context.Context, req *mcp.CallToolRequest, args St
 }
 
 func (ft *FileTools) uploadFromURL(ctx context.Context, req *mcp.CallToolRequest, args UploadFromURLArgs) (*mcp.CallToolResult, any, error) {
+	if ft.guard != nil {
+		if err := ft.guard.CheckID(args.DirID); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+	}
+
 	downloadURL, err := validateUploadURL(args.URL)
 	if err != nil {
 		return toolError(fmt.Sprintf("Invalid URL: %v", err)), nil, nil
@@ -547,6 +610,12 @@ func (ft *FileTools) uploadFromURL(ctx context.Context, req *mcp.CallToolRequest
 }
 
 func (ft *FileTools) uploadFromLocal(ctx context.Context, req *mcp.CallToolRequest, args UploadFromLocalArgs) (*mcp.CallToolResult, any, error) {
+	if ft.guard != nil {
+		if err := ft.guard.CheckID(args.DirID); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+	}
+
 	localPath, err := validateLocalPath(ft.localRoot, args.LocalPath, true)
 	if err != nil {
 		return toolError(fmt.Sprintf("Local file access denied: %v", err)), nil, nil
@@ -640,6 +709,12 @@ func (ft *FileTools) uploadFromLocal(ctx context.Context, req *mcp.CallToolReque
 }
 
 func (ft *FileTools) downloadFile(ctx context.Context, req *mcp.CallToolRequest, args DownloadFileArgs) (*mcp.CallToolResult, any, error) {
+	if ft.guard != nil {
+		if err := ft.guard.CheckPickCode(args.PickCode); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+	}
+
 	localPath, err := validateLocalPath(ft.localRoot, args.LocalPath, false)
 	if err != nil {
 		return toolError(fmt.Sprintf("Local file access denied: %v", err)), nil, nil
@@ -719,6 +794,12 @@ func (ft *FileTools) downloadFile(ctx context.Context, req *mcp.CallToolRequest,
 }
 
 func (ft *FileTools) getDownloadInfo(ctx context.Context, req *mcp.CallToolRequest, args GetDownloadInfoArgs) (*mcp.CallToolResult, any, error) {
+	if ft.guard != nil {
+		if err := ft.guard.CheckPickCode(args.PickCode); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+	}
+
 	// Get download info with the specified User-Agent
 	downloadInfo, err := ft.client.DownloadWithUA(args.PickCode, args.UserAgent)
 	if err != nil {

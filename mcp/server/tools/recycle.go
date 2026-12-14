@@ -13,6 +13,7 @@ import (
 type RecycleTools struct {
 	client           *driver.Pan115Client
 	allowDestructive bool
+	guard            *CloudGuard
 }
 
 type RecycleToolsOption func(*RecycleTools)
@@ -20,6 +21,14 @@ type RecycleToolsOption func(*RecycleTools)
 func WithRecycleDestructiveTools(allow bool) RecycleToolsOption {
 	return func(rt *RecycleTools) {
 		rt.allowDestructive = allow
+	}
+}
+
+// WithRecycleCloudGuard limits recycle bin mutations to items that were
+// originally located inside the guarded cloud subtree.
+func WithRecycleCloudGuard(guard *CloudGuard) RecycleToolsOption {
+	return func(rt *RecycleTools) {
+		rt.guard = guard
 	}
 }
 
@@ -137,6 +146,12 @@ func (rt *RecycleTools) revertRecycleBin(ctx context.Context, req *mcp.CallToolR
 		}, nil, nil
 	}
 
+	if rt.guard != nil {
+		if err := rt.guard.CheckRecycleItems(args.ItemIDs...); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+	}
+
 	err := rt.client.RevertRecycleBin(args.ItemIDs...)
 	if err != nil {
 		return &mcp.CallToolResult{
@@ -168,6 +183,12 @@ func (rt *RecycleTools) cleanRecycleBin(ctx context.Context, req *mcp.CallToolRe
 			},
 			IsError: true,
 		}, nil, nil
+	}
+
+	if rt.guard != nil {
+		if err := rt.guard.CheckRecycleItems(args.ItemIDs...); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
 	}
 
 	err := rt.client.CleanRecycleBin(args.Password, args.ItemIDs...)

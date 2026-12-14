@@ -12,22 +12,36 @@ import (
 // DirTools holds directory-related MCP tools
 type DirTools struct {
 	client *driver.Pan115Client
+	guard  *CloudGuard
 }
 
 const (
 	maxDirectoryListLimit int64 = 500
 )
 
+type DirToolsOption func(*DirTools)
+
+// WithDirCloudGuard restricts directory listing to the guarded cloud subtree.
+func WithDirCloudGuard(guard *CloudGuard) DirToolsOption {
+	return func(dt *DirTools) {
+		dt.guard = guard
+	}
+}
+
 // NewDirTools creates a new DirTools instance
-func NewDirTools(client *driver.Pan115Client) *DirTools {
-	return &DirTools{
+func NewDirTools(client *driver.Pan115Client, opts ...DirToolsOption) *DirTools {
+	dt := &DirTools{
 		client: client,
 	}
+	for _, opt := range opts {
+		opt(dt)
+	}
+	return dt
 }
 
 // ListDirectoryArgs defines arguments for list directory tool
 type ListDirectoryArgs struct {
-	DirID  string `json:"dir_id" jsonschema:"directory ID to list, default is root directory: 0"`
+	DirID  string `json:"dir_id" jsonschema:"directory ID to list, default is root directory: 0 (or the --cloud-root directory when set)"`
 	Offset int64  `json:"offset,omitempty" jsonschema:"offset for pagination, default is 0"`
 	Limit  int64  `json:"limit,omitempty" jsonschema:"number of items to return, default is all items"`
 }
@@ -46,11 +60,21 @@ func (dt *DirTools) listDirectory(ctx context.Context, req *mcp.CallToolRequest,
 		err   error
 	)
 
+	dirID := args.DirID
+	if dt.guard != nil {
+		if dirID == "" {
+			dirID = dt.guard.RootID()
+		}
+		if err := dt.guard.CheckID(dirID); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
+	}
+
 	offset, limit := normalizeDirectoryListPagination(args.Offset, args.Limit)
 	if limit > 0 {
-		files, err = dt.client.ListPage(args.DirID, offset, limit)
+		files, err = dt.client.ListPage(dirID, offset, limit)
 	} else {
-		files, err = dt.client.List(args.DirID)
+		files, err = dt.client.List(dirID)
 	}
 
 	if err != nil {
@@ -62,6 +86,13 @@ func (dt *DirTools) listDirectory(ctx context.Context, req *mcp.CallToolRequest,
 			},
 			IsError: true,
 		}, nil, nil
+	}
+
+	if dt.guard != nil && files != nil {
+		for _, f := range *files {
+			dt.guard.RememberIDs(f.FileID)
+			dt.guard.RememberPickCodes(f.PickCode)
+		}
 	}
 
 	// Serialize result to JSON

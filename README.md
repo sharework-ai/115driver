@@ -320,6 +320,9 @@ mcp --cookie="UID=xxx;CID=xxx;SEID=xxx;KID=xxx"
 
 # Register tools that mutate 115 cloud state:
 ./115driver-mcp-server --cookie="UID=xxx;CID=xxx;SEID=xxx;KID=xxx" --allow-destructive-tools
+
+# Restrict all cloud tools to one 115 directory subtree (ID or absolute path):
+./115driver-mcp-server --cookie="UID=xxx;CID=xxx;SEID=xxx;KID=xxx" --allow-destructive-tools --cloud-root="/backup"
 ```
 
 By default, the MCP server only registers read-only cloud tools plus
@@ -334,6 +337,28 @@ hosts, and blocks loopback/private/link-local resolved addresses. If a hostname
 resolves to multiple safe addresses, MCP HTTP transfers try later addresses when
 an earlier address cannot be reached.
 
+### Cloud Root Restriction
+
+`--cloud-root` locks every cloud tool to one directory subtree in 115, by
+directory ID or absolute path (for example `--cloud-root="/backup"` or
+`--cloud-root=261825963`). The server resolves the directory at startup and
+fails to start when it does not exist. While the restriction is active:
+
+- `listDirectory` defaults to the cloud root and rejects IDs outside it;
+  `stat`, `mkdir`, `upload_from_url`, `upload_from_local`, and the target and
+  source IDs of `move`, `copy`, `delete`, `rename` are verified to sit under
+  the root (membership is resolved from 115 ancestor data and cached).
+- The guarded root directory itself cannot be deleted, renamed, moved, or
+  copied by MCP tools.
+- `search` is scoped to the subtree and results originating outside the root
+  are dropped (`filtered_out` in the response reports how many).
+- `download_file` and `get_download_info` only accept pick codes that were
+  surfaced by root-scoped tool results earlier in the same session.
+- Offline tasks save into the root by default, explicit save directories must
+  sit under it, and `delete_files` is rejected for `deleteOfflineTasks`.
+- Recycle bin revert and clean only accept items whose original location was
+  inside the root; everything else is rejected with a clear error.
+
 ### Available Tools
 
 | Category | Tools |
@@ -343,8 +368,11 @@ an earlier address cannot be reached.
 | **File** | `stat`, `download_file`, `get_download_info`; with `--allow-destructive-tools`: `mkdir`, `delete`, `rename`, `move`, `copy`, `upload_from_url`, `upload_from_local` |
 | **Search** | `search` |
 | **Offline** | `listOfflineTasks`; with `--allow-destructive-tools`: `addOfflineTaskURIs`, `deleteOfflineTasks`, `clearOfflineTasks` |
+| **Recycle Bin** | `listRecycleBin`; with `--allow-destructive-tools`: `revertRecycleBin`, `cleanRecycleBin` |
 | **Share** | `getShareSnap` |
-| **Recycle** | `listRecycleBin`; with `--allow-destructive-tools`: `revertRecycleBin`, `cleanRecycleBin` |
+
+With `--cloud-root`, every tool above is restricted to the configured subtree
+as described in [Cloud Root Restriction](#cloud-root-restriction).
 
 ### Configure with Claude Desktop
 

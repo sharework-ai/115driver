@@ -14,6 +14,7 @@ type OfflineTools struct {
 	client           *driver.Pan115Client
 	defaultSaveDir   string
 	allowDestructive bool
+	guard            *CloudGuard
 }
 
 type OfflineToolsOption func(*OfflineTools)
@@ -29,6 +30,13 @@ func WithOfflineDefaultSaveDir(dir string) OfflineToolsOption {
 func WithOfflineDestructiveTools(allow bool) OfflineToolsOption {
 	return func(ot *OfflineTools) {
 		ot.allowDestructive = allow
+	}
+}
+
+// WithOfflineCloudGuard forces offline task save locations into the guarded subtree.
+func WithOfflineCloudGuard(guard *CloudGuard) OfflineToolsOption {
+	return func(ot *OfflineTools) {
+		ot.guard = guard
 	}
 }
 
@@ -201,7 +209,17 @@ func (ot *OfflineTools) addOfflineTaskURIs(ctx context.Context, req *mcp.CallToo
 		saveDirID = string(resp.CategoryID)
 	}
 	if saveDirID == "" {
-		saveDirID = "0"
+		if ot.guard != nil {
+			// No explicit target and no config default: save into the guarded root.
+			saveDirID = ot.guard.RootID()
+		} else {
+			saveDirID = "0"
+		}
+	}
+	if ot.guard != nil {
+		if err := ot.guard.CheckID(saveDirID); err != nil {
+			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
+		}
 	}
 
 	hashes, err := ot.client.AddOfflineTaskURIs(args.URIs, saveDirID)
@@ -251,6 +269,10 @@ func (ot *OfflineTools) deleteOfflineTasks(ctx context.Context, req *mcp.CallToo
 			},
 			IsError: true,
 		}, nil, nil
+	}
+
+	if ot.guard != nil && args.DeleteFiles {
+		return toolError("Cloud root restriction: delete_files is disabled while a cloud root is configured; delete the downloaded files through the delete tool instead"), nil, nil
 	}
 
 	err := ot.client.DeleteOfflineTasks(args.Hashes, args.DeleteFiles)

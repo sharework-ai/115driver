@@ -12,13 +12,27 @@ import (
 // SearchTools holds search-related MCP tools
 type SearchTools struct {
 	client *driver.Pan115Client
+	guard  *CloudGuard
+}
+
+type SearchToolsOption func(*SearchTools)
+
+// WithSearchCloudGuard scopes search results to the guarded cloud subtree.
+func WithSearchCloudGuard(guard *CloudGuard) SearchToolsOption {
+	return func(st *SearchTools) {
+		st.guard = guard
+	}
 }
 
 // NewSearchTools creates a new SearchTools instance
-func NewSearchTools(client *driver.Pan115Client) *SearchTools {
-	return &SearchTools{
+func NewSearchTools(client *driver.Pan115Client, opts ...SearchToolsOption) *SearchTools {
+	st := &SearchTools{
 		client: client,
 	}
+	for _, opt := range opts {
+		opt(st)
+	}
+	return st
 }
 
 // SearchArgs defines arguments for search tool
@@ -49,6 +63,12 @@ func (st *SearchTools) search(ctx context.Context, req *mcp.CallToolRequest, arg
 		Asc:         args.Asc,
 	}
 
+	if st.guard != nil {
+		// Scope the query to the guarded subtree at the API level, and drop
+		// any result the API still returns from outside it.
+		opts.Cid = st.guard.RootID()
+	}
+
 	result, err := st.client.Search(opts)
 	if err != nil {
 		return &mcp.CallToolResult{
@@ -59,6 +79,20 @@ func (st *SearchTools) search(ctx context.Context, req *mcp.CallToolRequest, arg
 			},
 			IsError: true,
 		}, nil, nil
+	}
+
+	filteredOut := 0
+	if st.guard != nil {
+		kept := make([]driver.File, 0, len(result.Files))
+		for _, file := range result.Files {
+			if err := st.guard.CheckID(file.FileID); err != nil {
+				filteredOut++
+				continue
+			}
+			kept = append(kept, file)
+			st.guard.RememberPickCodes(file.PickCode)
+		}
+		result.Files = kept
 	}
 
 	// Convert files to a serializable format
@@ -85,6 +119,10 @@ func (st *SearchTools) search(ctx context.Context, req *mcp.CallToolRequest, arg
 		"page_size": result.PageSize,
 		"order": result.Order,
 		"is_asc": result.IsAsc,
+	}
+	if st.guard != nil {
+		response["cloud_root"] = st.guard.RootPath()
+		response["filtered_out"] = filteredOut
 	}
 
 	responseJSON, err := json.Marshal(response)

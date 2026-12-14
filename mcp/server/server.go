@@ -2,7 +2,9 @@ package server
 
 import (
 	"context"
+	"fmt"
 	"log"
+	"strings"
 	"time"
 
 	"github.com/SheltonZhu/115driver/mcp/server/tools"
@@ -16,6 +18,7 @@ type Server struct {
 	client            *driver.Pan115Client
 	defaultSaveDir    string
 	localRoot         string
+	cloudRootSpec     string
 	downloadTimeout   time.Duration
 	urlUploadMaxBytes int64
 	downloadMaxBytes  int64
@@ -53,6 +56,13 @@ func (s *Server) WithLocalRoot(root string) *Server {
 	return s
 }
 
+// WithCloudRoot restricts MCP cloud tools to the 115 directory identified by
+// spec (a directory ID or an absolute path). Empty disables the restriction.
+func (s *Server) WithCloudRoot(spec string) *Server {
+	s.cloudRootSpec = spec
+	return s
+}
+
 // WithDownloadTimeout sets the total timeout for MCP HTTP transfers. Zero disables it.
 func (s *Server) WithDownloadTimeout(timeout time.Duration) *Server {
 	s.downloadTimeout = timeout
@@ -74,8 +84,19 @@ func (s *Server) WithDestructiveTools(allow bool) *Server {
 
 // Start runs the MCP server
 func (s *Server) Start(ctx context.Context) error {
+	// Resolve the cloud root restriction before any tool can serve requests.
+	var guard *tools.CloudGuard
+	if strings.TrimSpace(s.cloudRootSpec) != "" {
+		g, err := tools.NewCloudGuard(s.client, s.cloudRootSpec)
+		if err != nil {
+			return fmt.Errorf("invalid --cloud-root: %w", err)
+		}
+		guard = g
+		log.Printf("Cloud root restriction active: %s (%s)", guard.RootID(), guard.RootPath())
+	}
+
 	// Register all tools
-	s.registerTools()
+	s.registerTools(guard)
 
 	// Run the server on the stdio transport
 	if err := s.mcpServer.Run(ctx, &mcp.StdioTransport{}); err != nil {
@@ -86,19 +107,20 @@ func (s *Server) Start(ctx context.Context) error {
 }
 
 // registerTools registers all available tools with the MCP server
-func (s *Server) registerTools() {
+func (s *Server) registerTools(guard *tools.CloudGuard) {
 	// Register account tools
 	accountTools := tools.NewAccountTools(s.client)
 	accountTools.RegisterTools(s.mcpServer)
 
 	// Register directory tools
-	dirTools := tools.NewDirTools(s.client)
+	dirTools := tools.NewDirTools(s.client, tools.WithDirCloudGuard(guard))
 	dirTools.RegisterTools(s.mcpServer)
 
 	// Register file tools
 	fileTools := tools.NewFileTools(
 		s.client,
 		tools.WithLocalRoot(s.localRoot),
+		tools.WithCloudGuard(guard),
 		tools.WithDownloadTimeout(s.downloadTimeout),
 		tools.WithURLUploadMaxBytes(s.urlUploadMaxBytes),
 		tools.WithDownloadMaxBytes(s.downloadMaxBytes),
@@ -107,7 +129,10 @@ func (s *Server) registerTools() {
 	fileTools.RegisterTools(s.mcpServer)
 
 	// Register recycle tools
-	recycleTools := tools.NewRecycleTools(s.client, tools.WithRecycleDestructiveTools(s.allowDestructive))
+	recycleTools := tools.NewRecycleTools(s.client,
+		tools.WithRecycleDestructiveTools(s.allowDestructive),
+		tools.WithRecycleCloudGuard(guard),
+	)
 	recycleTools.RegisterTools(s.mcpServer)
 
 	// Register share tools
@@ -115,13 +140,14 @@ func (s *Server) registerTools() {
 	shareTools.RegisterTools(s.mcpServer)
 
 	// Register search tools
-	searchTools := tools.NewSearchTools(s.client)
+	searchTools := tools.NewSearchTools(s.client, tools.WithSearchCloudGuard(guard))
 	searchTools.RegisterTools(s.mcpServer)
 
 	// Register offline tools
 	offlineTools := tools.NewOfflineTools(s.client,
 		tools.WithOfflineDefaultSaveDir(s.defaultSaveDir),
 		tools.WithOfflineDestructiveTools(s.allowDestructive),
+		tools.WithOfflineCloudGuard(guard),
 	)
 	offlineTools.RegisterTools(s.mcpServer)
 }

@@ -24,6 +24,11 @@ var (
 	configDir = flag.String("config", "", "Config file path (default ~/.115driver/config.toml)")
 
 	localRoot = flag.String("local-root", "", "allow MCP local file tools to read/write only under this directory")
+	cloudRoot = flag.String(
+		"cloud-root",
+		"",
+		"restrict MCP cloud tools to this 115 directory (directory ID or absolute path, e.g. /backup); empty disables the restriction",
+	)
 	urlUploadMaxBytes = flag.Int64(
 		"url-upload-max-bytes",
 		2<<30,
@@ -60,6 +65,9 @@ func main() {
 		fmt.Fprintf(os.Stderr, "  From config file:       %s --profile main\n", os.Args[0])
 		fmt.Fprintf(os.Stderr, "\nThe --cookie flag can be omitted if the config file (~/.115driver/config.toml)\n")
 		fmt.Fprintf(os.Stderr, "has a valid cookie under the specified profile. Run '115driver login' first.\n")
+		fmt.Fprintf(os.Stderr, "\nRestrict cloud tools to one directory subtree:\n")
+		fmt.Fprintf(os.Stderr, "  %s --profile main --cloud-root /backup --allow-destructive-tools\n", os.Args[0])
+		fmt.Fprintf(os.Stderr, "  (--cloud-root accepts a directory ID or an absolute path)\n")
 		os.Exit(1)
 	}
 
@@ -102,6 +110,7 @@ func main() {
 		WithClient(client).
 		WithDefaultSaveDir(defaultSaveDir).
 		WithLocalRoot(*localRoot).
+		WithCloudRoot(*cloudRoot).
 		WithDownloadTimeout(*downloadTimeout).
 		WithTransferSizeLimits(*urlUploadMaxBytes, *downloadMaxBytes).
 		WithDestructiveTools(*allowDestructive)
