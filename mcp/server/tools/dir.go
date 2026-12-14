@@ -41,7 +41,7 @@ func NewDirTools(client *driver.Pan115Client, opts ...DirToolsOption) *DirTools 
 
 // ListDirectoryArgs defines arguments for list directory tool
 type ListDirectoryArgs struct {
-	DirID  string `json:"dir_id" jsonschema:"directory ID to list, default is root directory: 0 (or the --cloud-root directory when set)"`
+	DirID  string `json:"dir_id,omitempty" jsonschema:"directory ID to list, default is root directory: 0 (or the --cloud-root directory when set)"`
 	Offset int64  `json:"offset,omitempty" jsonschema:"offset for pagination, default is 0"`
 	Limit  int64  `json:"limit,omitempty" jsonschema:"number of items to return, default is all items"`
 }
@@ -68,6 +68,8 @@ func (dt *DirTools) listDirectory(ctx context.Context, req *mcp.CallToolRequest,
 		if err := dt.guard.CheckID(dirID); err != nil {
 			return toolError(fmt.Sprintf("Cloud root restriction: %v", err)), nil, nil
 		}
+	} else if dirID == "" {
+		dirID = "0"
 	}
 
 	offset, limit := normalizeDirectoryListPagination(args.Offset, args.Limit)

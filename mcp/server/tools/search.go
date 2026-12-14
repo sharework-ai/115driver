@@ -38,11 +38,11 @@ func NewSearchTools(client *driver.Pan115Client, opts ...SearchToolsOption) *Sea
 // SearchArgs defines arguments for search tool
 type SearchArgs struct {
 	SearchValue string `json:"search_value" jsonschema:"search keyword"`
-	Offset      int    `json:"offset" jsonschema:"offset for pagination, default is 0"`
-	Limit       int    `json:"limit" jsonschema:"limit number of results, default is 30"`
-	Type        int    `json:"type" jsonschema:"file type filter, 0:all 1:folder 2:document 3:image 4:video 5:audio 6:archive"`
-	Order       string `json:"order" jsonschema:"sort field, e.g. file_name, user_ptime"`
-	Asc         int    `json:"asc" jsonschema:"ascending order, 0:descending 1:ascending"`
+	Offset      int    `json:"offset,omitempty" jsonschema:"offset for pagination, default is 0"`
+	Limit       int    `json:"limit,omitempty" jsonschema:"limit number of results, default is 30"`
+	Type        int    `json:"type,omitempty" jsonschema:"file type filter, 0:all 1:folder 2:document 3:image 4:video 5:audio 6:archive"`
+	Order       string `json:"order,omitempty" jsonschema:"sort field, e.g. file_name, user_ptime"`
+	Asc         int    `json:"asc,omitempty" jsonschema:"ascending order, 0:descending 1:ascending"`
 }
 
 // RegisterTools registers search-related tools with the MCP server

@@ -53,7 +53,7 @@ func NewOfflineTools(client *driver.Pan115Client, opts ...OfflineToolsOption) *O
 
 // ListOfflineTaskArgs defines arguments for listing offline tasks
 type ListOfflineTaskArgs struct {
-	Page int64 `json:"page" jsonschema:"page number for pagination, default is 1"`
+	Page int64 `json:"page,omitempty" jsonschema:"page number for pagination, default is 1"`
 }
 
 // AddOfflineTaskURIsArgs defines arguments for adding offline tasks
@@ -70,7 +70,7 @@ type DeleteOfflineTasksArgs struct {
 
 // ClearOfflineTasksArgs defines arguments for clearing offline tasks
 type ClearOfflineTasksArgs struct {
-	ClearFlag int64 `json:"clear_flag" jsonschema:"clear flag, 0: clear completed tasks, 1: clear all tasks"`
+	ClearFlag int64 `json:"clear_flag,omitempty" jsonschema:"clear flag, 0: clear completed tasks, 1: clear all tasks"`
 }
 
 // RegisterTools registers offline-related tools with the MCP server

@@ -45,8 +45,8 @@ func NewRecycleTools(client *driver.Pan115Client, opts ...RecycleToolsOption) *R
 
 // ListRecycleArgs defines arguments for listing recycle bin items
 type ListRecycleArgs struct {
-	Offset int `json:"offset" jsonschema:"offset for pagination, default is 0"`
-	Limit  int `json:"limit" jsonschema:"number of items to return, default is 40, maximum is 100"`
+	Offset int `json:"offset,omitempty" jsonschema:"offset for pagination, default is 0"`
+	Limit  int `json:"limit,omitempty" jsonschema:"number of items to return, default is 40, maximum is 100"`
 }
 
 const (

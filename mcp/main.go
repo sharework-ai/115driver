@@ -97,8 +97,11 @@ func main() {
 	// Create 115 driver client and authenticate
 	client := driver.New(driver.UA(driver.UA115Browser)).ImportCredential(cr)
 
-	// Check login status
-	if err := client.CookieCheck(); err != nil {
+	// Check login status. LoginCheck (passport SSO) is used instead of
+	// CookieCheck because the my.115.com status endpoint reports
+	// state=false ("老乡未初始化") for accounts without a nickname even
+	// when the session is valid.
+	if err := client.LoginCheck(); err != nil {
 		log.Fatalf("Authentication failed: %v", err)
 	}
 
